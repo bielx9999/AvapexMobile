@@ -35,6 +35,8 @@ import { logoutAdmin, type AdminSession } from '../../auth/data/authRepository';
 import { ProfileSettingsPage } from './ProfileSettingsPage';
 import { NotificationCenter } from '../../notifications/NotificationCenter';
 import type { AppUser } from '../../shared/domain/models';
+import { AppSettingsPage } from '../../settings/presentation/AppSettingsPage';
+import { fontFamilies, fontScales, type AppFontFamily, type AppFontScale } from '../../settings/appAppearance';
 
 export type AdminPage =
   | 'scheduling'
@@ -53,7 +55,8 @@ export type AdminPage =
   | 'localities'
   | 'onedrive'
   | 'powerbi'
-  | 'antt-calculator';
+  | 'antt-calculator'
+  | 'app-settings';
 
 type NavSection = {
   icon: LucideIcon;
@@ -153,6 +156,8 @@ export function AdminShell({
   const [displayInitials, setDisplayInitials] = useState('');
   const [fontSize, setFontSize] = useState<'normal' | 'large' | 'larger'>('normal');
   const [fontFamily, setFontFamily] = useState<'inter' | 'arial'>('inter');
+  const [advancedFont, setAdvancedFont] = useState<AppFontFamily>('inter');
+  const [advancedScale, setAdvancedScale] = useState<AppFontScale>(100);
   const [loginCount, setLoginCount] = useState(0);
   const [draftName, setDraftName] = useState('');
   const [draftInitials, setDraftInitials] = useState('');
@@ -169,6 +174,8 @@ export function AdminShell({
     setDisplayInitials(typeof data?.dashboardInitials === 'string' ? data.dashboardInitials : '');
     setFontSize(data?.dashboardFontSize === 'large' || data?.dashboardFontSize === 'larger' ? data.dashboardFontSize : 'normal');
     setFontFamily(data?.dashboardFontFamily === 'arial' ? 'arial' : 'inter');
+    setAdvancedFont(fontFamilies.some((item) => item.value === data?.adminFontFamily) ? data?.adminFontFamily as AppFontFamily : data?.dashboardFontFamily === 'arial' ? 'arial' : 'inter');
+    setAdvancedScale(fontScales.includes(data?.adminFontScale as AppFontScale) ? data?.adminFontScale as AppFontScale : data?.dashboardFontSize === 'larger' ? 120 : data?.dashboardFontSize === 'large' ? 110 : 100);
     setLoginCount(typeof data?.adminLoginCount === 'number' && Number.isFinite(data.adminLoginCount) ? Math.max(0, data.adminLoginCount) : 0);
   }, () => setMenuError('Nao foi possivel carregar as preferencias do menu.')), [session.firebaseUser.uid]);
 
@@ -180,10 +187,10 @@ export function AdminShell({
   }, [photoFile]);
 
   useEffect(() => {
-    document.documentElement.style.fontSize = fontSize === 'larger' ? '112.5%' : fontSize === 'large' ? '106.25%' : '';
-    document.body.style.fontFamily = fontFamily === 'arial' ? 'Arial, sans-serif' : '';
-    return () => { document.documentElement.style.fontSize = ''; document.body.style.fontFamily = ''; };
-  }, [fontSize, fontFamily]);
+    document.documentElement.dataset.adminFont = advancedFont;
+    document.documentElement.style.fontSize = `${advancedScale}%`;
+    return () => { delete document.documentElement.dataset.adminFont; document.documentElement.style.fontSize = ''; };
+  }, [advancedFont, advancedScale]);
 
   async function togglePage(page: AdminPage) {
     const next = hiddenPages.includes(page) ? hiddenPages.filter((item) => item !== page) : [...hiddenPages, page];
@@ -229,11 +236,23 @@ export function AdminShell({
         await updateDoc(doc(firestore, 'users', session.firebaseUser.uid), { name: nextName, dashboardDisplayName: nextName, dashboardInitials: draftInitials.trim().toUpperCase(), photoUrl: nextPhoto });
         setPhotoFile(null);
       } else {
-        await updateDoc(doc(firestore, 'users', session.firebaseUser.uid), { dashboardFontSize: draftFontSize, dashboardFontFamily: draftFontFamily });
+        await updateDoc(doc(firestore, 'users', session.firebaseUser.uid), { dashboardFontSize: draftFontSize, dashboardFontFamily: draftFontFamily, adminFontFamily: draftFontFamily, adminFontScale: draftFontSize === 'larger' ? 120 : draftFontSize === 'large' ? 110 : 100 });
       }
       setProfileSaved(true);
     } catch {
       setMenuError('Não foi possível salvar as configurações do perfil.');
+    } finally {
+      setSavingMenu(false);
+    }
+  }
+
+  async function saveAdvancedAppearance(nextFont: AppFontFamily, nextScale: AppFontScale) {
+    setSavingMenu(true);
+    setMenuError('');
+    try {
+      await updateDoc(doc(firestore, 'users', session.firebaseUser.uid), { adminFontFamily: nextFont, adminFontScale: nextScale, dashboardFontFamily: nextFont === 'arial' ? 'arial' : 'inter', dashboardFontSize: nextScale >= 120 ? 'larger' : nextScale >= 110 ? 'large' : 'normal' });
+    } catch {
+      setMenuError('Não foi possível salvar a fonte.');
     } finally {
       setSavingMenu(false);
     }
@@ -391,6 +410,7 @@ export function AdminShell({
               <Menu size={18} />
             </button>
             {profileOpen ? <button aria-label="Voltar à página anterior" className="ui-icon-button h-9 w-9 shrink-0 border-zinc-200 bg-white text-zinc-700" onClick={() => setProfileOpen(false)} type="button"><ArrowLeft size={18} /></button> : null}
+            {!profileOpen && activePage === 'app-settings' ? <button aria-label="Voltar ao perfil" className="ui-icon-button h-9 w-9 shrink-0 border-zinc-200 bg-white text-zinc-700" onClick={openProfile} type="button"><ArrowLeft size={18} /></button> : null}
             <div className="min-w-0 flex-1">
               <p className="hidden text-xs font-medium text-zinc-500 sm:block">{profileOpen ? 'Conta / Meu perfil' : `${category} / ${title}`}</p>
               <div className="flex items-baseline gap-3">
@@ -405,7 +425,7 @@ export function AdminShell({
         </header>
 
         <div className="mx-auto w-full max-w-[1920px] px-4 py-5 sm:px-6 sm:py-6">
-          {profileOpen ? <ProfileSettingsPage name={name} initials={initials} photoUrl={photoUrl} photoPreview={photoPreview} email={session.firebaseUser.email ?? ''} loginCount={loginCount} draftName={draftName} draftInitials={draftInitials} draftFontSize={draftFontSize} draftFontFamily={draftFontFamily} setDraftName={(value) => { setDraftName(value); setProfileSaved(false); }} setDraftInitials={(value) => { setDraftInitials(value); setProfileSaved(false); }} setDraftFontSize={(value) => { setDraftFontSize(value); setProfileSaved(false); }} setDraftFontFamily={(value) => { setDraftFontFamily(value); setProfileSaved(false); }} sections={navSections} hiddenPages={hiddenPages} saving={savingMenu} error={menuError} saved={profileSaved} onPhotoSelect={selectProfilePhoto} onTogglePage={(page) => void togglePage(page)} onSave={(section) => void saveProfile(section)} onLogout={() => void logoutAdmin()} /> : children}
+          {profileOpen ? <ProfileSettingsPage name={name} initials={initials} photoUrl={photoUrl} photoPreview={photoPreview} email={session.firebaseUser.email ?? ''} loginCount={loginCount} draftName={draftName} draftInitials={draftInitials} draftFontSize={draftFontSize} draftFontFamily={draftFontFamily} setDraftName={(value) => { setDraftName(value); setProfileSaved(false); }} setDraftInitials={(value) => { setDraftInitials(value); setProfileSaved(false); }} setDraftFontSize={(value) => { setDraftFontSize(value); setProfileSaved(false); }} setDraftFontFamily={(value) => { setDraftFontFamily(value); setProfileSaved(false); }} sections={navSections} hiddenPages={hiddenPages} saving={savingMenu} error={menuError} saved={profileSaved} onPhotoSelect={selectProfilePhoto} onTogglePage={(page) => void togglePage(page)} onSave={(section) => void saveProfile(section)} onLogout={() => void logoutAdmin()} onAdvancedSettings={() => handleNavigate('app-settings')} /> : activePage === 'app-settings' ? <AppSettingsPage email={session.firebaseUser.email || ''} error={menuError} fontFamily={advancedFont} fontScale={advancedScale} hiddenPages={hiddenPages} menuSections={navSections} name={name} onAppearanceChange={(family, scale) => void saveAdvancedAppearance(family, scale)} onPhotoChange={setPhotoUrl} onSettingsError={setMenuError} onTogglePage={(page) => void togglePage(page)} photoUrl={photoUrl} savingAppearance={savingMenu} savingMenu={savingMenu} uid={session.firebaseUser.uid} /> : children}
         </div>
       </section>
     </main>

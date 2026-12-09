@@ -91,6 +91,7 @@ const pageConfig: Record<AdminPage, { category: string; title: string }> = {
   onedrive: { category: 'Documentacao', title: 'OneDrive' },
   powerbi: { category: 'Documentacao', title: 'Power BI' },
   'antt-calculator': { category: 'Ferramentas', title: 'Calculadora ANTT' },
+  'app-settings': { category: 'Conta', title: 'Configurações do aplicativo' },
 };
 
 export function AdminDashboard({ session }: AdminDashboardProps) {
@@ -209,7 +210,7 @@ export function AdminDashboard({ session }: AdminDashboardProps) {
       <div className="ui-page-stack">
           <ErrorBanner message={error} />
         <Suspense fallback={<PageSkeleton />}>
-          {activePage === 'scheduling' ? (
+          {activePage === 'app-settings' ? null : activePage === 'scheduling' ? (
             <ProgramacaoPage
               localities={data.localities}
               loading={loading}

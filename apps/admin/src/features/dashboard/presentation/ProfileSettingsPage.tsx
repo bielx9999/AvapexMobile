@@ -11,7 +11,7 @@ type Props = {
   setDraftFontSize: (value: FontSize) => void; setDraftFontFamily: (value: FontFamily) => void;
   sections: Array<{ label: string; items: Array<{ key: AdminPage; label: string }> }>;
   hiddenPages: string[]; saving: boolean; error: string; saved: boolean;
-  onPhotoSelect: (file: File | null) => void; onTogglePage: (page: AdminPage) => void; onSave: (section: 'account' | 'appearance') => void; onLogout: () => void;
+  onPhotoSelect: (file: File | null) => void; onTogglePage: (page: AdminPage) => void; onSave: (section: 'account' | 'appearance') => void; onLogout: () => void; onAdvancedSettings: () => void;
 };
 
 export function ProfileSettingsPage(props: Props) {
@@ -33,6 +33,7 @@ export function ProfileSettingsPage(props: Props) {
         <SettingsRow icon={<UserRound size={19} />} label="Perfil" detail="Nome, foto e iniciais" onClick={() => setView('account')} />
         <SettingsRow icon={<Palette size={19} />} label="Aparência" detail="Fonte e tamanho" onClick={() => setView('appearance')} />
         <SettingsRow icon={<ListChecks size={19} />} label="Menu visível" detail="Páginas exibidas no menu" onClick={() => setView('menu')} />
+        <SettingsRow icon={<Palette size={19} />} label="Aparência avançada" detail="Mais fontes e tamanhos" onClick={props.onAdvancedSettings} />
       </div>
       <div className="border-t border-zinc-200 py-4"><p className="text-sm text-zinc-700">Acessos ao painel <strong className="ml-2">{props.loginCount}</strong></p><p className="mt-1 text-xs text-zinc-500">Contagem iniciada com a atualização do perfil.</p></div>
       <button className="ui-button h-11 gap-3 px-0 text-sm font-medium text-red-700 hover:text-red-800" onClick={props.onLogout} type="button"><LogOut size={19} />Sair da conta</button>
