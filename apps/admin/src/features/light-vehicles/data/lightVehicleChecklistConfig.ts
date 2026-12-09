@@ -1,7 +1,6 @@
 export type LightChecklistTopic = { id: string; label: string; category: 'A' | 'B' | 'C' };
 
 export const lightVehicleChecklistTopics: LightChecklistTopic[] = [
-  { id: 'km_veiculo', label: 'KM do Veiculo', category: 'A' },
   { id: 'ar_condicionado', label: 'Ar condicionado ou climatizador', category: 'A' },
   { id: 'buzina', label: 'Buzina', category: 'A' },
   { id: 'cameras', label: 'Cameras (estado e funcionalidade)', category: 'A' },
@@ -44,7 +43,7 @@ export function loadLightVehicleChecklistTopics(): LightChecklistTopic[] {
     const stored = window.localStorage.getItem(storageKey);
     if (!stored) return lightVehicleChecklistTopics;
     const parsed = JSON.parse(stored) as LightChecklistTopic[];
-    return Array.isArray(parsed) && parsed.length ? parsed : lightVehicleChecklistTopics;
+    return Array.isArray(parsed) && parsed.length ? parsed.filter((topic) => topic.id !== 'km_veiculo') : lightVehicleChecklistTopics;
   } catch {
     return lightVehicleChecklistTopics;
   }

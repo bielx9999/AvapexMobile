@@ -143,7 +143,7 @@ type RouteTemplateWrite = {
   definition: Omit<RouteVersionDefinition, 'version'>;
 };
 
-type LightVehicleWeeklyChecklistWrite = Omit<LightVehicleWeeklyChecklist, 'id' | 'createdAt' | 'photoUrls'> & { id?: string; photoFiles?: File[] };
+type LightVehicleWeeklyChecklistWrite = Omit<LightVehicleWeeklyChecklist, 'id' | 'createdAt' | 'photoUrls' | 'nonconformities'> & { id?: string; photoFiles?: File[]; nonconformityFiles?: Record<string, { label: string; description: string; photo: File }> };
 type SecurityInspectionWrite = Omit<SecurityInspection, 'id' | 'createdAt' | 'photoUrls'> & { id?: string; photoFiles?: File[] };
 
 export const adminReadRepository = {
@@ -234,9 +234,16 @@ export const adminWriteRepository = {
         const uploaded = await uploadBytes(fileRef, file);
         photoUrls.push(await getDownloadURL(uploaded.ref));
       }
+      const nonconformities: NonNullable<LightVehicleWeeklyChecklist['nonconformities']> = {};
+      for (const [topicId, detail] of Object.entries(input.nonconformityFiles ?? {})) {
+        const photoRef = ref(storage, `light-vehicle-checklists/${id}/${crypto.randomUUID()}-${detail.photo.name}`);
+        const uploaded = await uploadBytes(photoRef, detail.photo);
+        nonconformities[topicId] = { label: detail.label, description: detail.description.trim(), photoUrl: await getDownloadURL(uploaded.ref) };
+      }
       const checklistFields = { ...input };
       delete checklistFields.photoFiles;
-      await setDoc(doc(firestore, 'lightVehicleWeeklyChecklists', id), { ...checklistFields, id, photoUrls, createdAt: serverTimestamp() }, { merge: true });
+      delete checklistFields.nonconformityFiles;
+      await setDoc(doc(firestore, 'lightVehicleWeeklyChecklists', id), { ...checklistFields, id, photoUrls, nonconformities, createdAt: serverTimestamp() }, { merge: true });
     } catch (error) {
       throw mapFirebaseError(error, 'Erro ao salvar checklist semanal.');
     }

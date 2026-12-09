@@ -1,7 +1,7 @@
 import { ensureGoogleMaps } from '../../../core/googleMaps/googleMapsLoader';
 import type { RouteTemplatePoint, RouteVersionDefinition } from '../../shared/domain/models';
 
-export async function calculateRoadRoute(points: RouteTemplatePoint[]): Promise<Omit<RouteVersionDefinition, 'version'>> {
+export async function calculateRoadRoute(points: RouteTemplatePoint[], options: { emission: google.maps.routes.VehicleEmissionTypeString; tollPass: string }): Promise<Omit<RouteVersionDefinition, 'version'>> {
   const orderedPoints = [...points].sort((a, b) => a.sequence - b.sequence);
   const origin = orderedPoints[0];
   const destination = orderedPoints.at(-1);
@@ -23,7 +23,9 @@ export async function calculateRoadRoute(points: RouteTemplatePoint[]): Promise<
     travelMode: 'DRIVING',
     routingPreference: 'TRAFFIC_UNAWARE',
     polylineQuality: 'HIGH_QUALITY',
-    fields: ['distanceMeters', 'durationMillis', 'path', 'viewport'],
+    extraComputations: ['TOLLS'],
+    routeModifiers: { vehicleInfo: { emissionType: options.emission }, ...(options.tollPass ? { tollPasses: [options.tollPass] } : {}) },
+    fields: ['distanceMeters', 'durationMillis', 'path', 'viewport', 'travelAdvisory'],
   });
   const route = response.routes?.[0];
   if (!route?.path?.length) {
@@ -31,6 +33,8 @@ export async function calculateRoadRoute(points: RouteTemplatePoint[]): Promise<
   }
 
   const path = route.path.map((point) => ({ latitude: point.lat, longitude: point.lng }));
+  const tollInfo = route.travelAdvisory?.tollInfo;
+  const prices = (tollInfo?.estimatedPrices ?? []).map((price) => ({ currency: price.currencyCode, amount: (price.units ?? 0) + (price.nanos ?? 0) / 1e9 }));
   return {
     points: orderedPoints.map((point, sequence) => ({ ...point, sequence })),
     locationIds: orderedPoints.map((point) => point.locationId).filter(Boolean),
@@ -38,6 +42,7 @@ export async function calculateRoadRoute(points: RouteTemplatePoint[]): Promise<
     durationSeconds: Math.round((route.durationMillis ?? 0) / 1000),
     encodedPolyline: google.maps.geometry.encoding.encodePath(path.map((point) => ({ lat: point.latitude, lng: point.longitude }))),
     path,
+    tollEstimate: { status: tollInfo ? (prices.length ? 'estimated' : 'unknown') : 'none', prices, calculatedAt: new Date().toISOString() },
   };
 }
 

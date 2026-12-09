@@ -42,6 +42,8 @@ export function RoutePlannerPage({ localities, onChanged, routeTemplates }: Rout
   const [status, setStatus] = useState<RouteTemplate['status']>('active');
   const [points, setPoints] = useState<RouteTemplatePoint[]>([]);
   const [calculated, setCalculated] = useState<Omit<RouteVersionDefinition, 'version'> | null>(null);
+  const [emission, setEmission] = useState<google.maps.routes.VehicleEmissionTypeString>('DIESEL');
+  const [tollPass, setTollPass] = useState('');
   const [addingVia, setAddingVia] = useState(false);
   const [calculating, setCalculating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -171,7 +173,7 @@ export function RoutePlannerPage({ localities, onChanged, routeTemplates }: Rout
     setCalculating(true);
     setError('');
     try {
-      const result = await calculateRoadRoute(normalizePointOrder(points));
+      const result = await calculateRoadRoute(normalizePointOrder(points), { emission, tollPass });
       setCalculated(result);
       if (!name.trim() && origin && destination) setName(`${origin.reference} - ${destination.reference}`);
     } catch (calculationError) {
@@ -351,6 +353,7 @@ export function RoutePlannerPage({ localities, onChanged, routeTemplates }: Rout
                 points={points}
               />
 
+              {canEdit ? <div className="grid grid-cols-2 gap-2"><label className="min-w-0 text-xs font-medium text-zinc-600">Combustivel<select aria-label="Combustivel do veiculo" className="ui-input mt-1 h-10 w-full px-2 text-sm" disabled={calculating} value={emission} onChange={(event) => { setEmission(event.target.value as google.maps.routes.VehicleEmissionTypeString); setCalculated(null); }}><option value="DIESEL">Diesel</option><option value="GASOLINE">Gasolina</option><option value="HYBRID">Hibrido</option><option value="ELECTRIC">Eletrico</option></select></label><label className="min-w-0 text-xs font-medium text-zinc-600">Tag de pedagio<select aria-label="Tag de pedagio" className="ui-input mt-1 h-10 w-full px-2 text-sm" disabled={calculating} value={tollPass} onChange={(event) => { setTollPass(event.target.value); setCalculated(null); }}><option value="">Sem tag informada</option><option value="BR_CONECTCAR">ConectCar</option><option value="BR_MOVE_MAIS">Move Mais</option><option value="BR_SEM_PARAR">Sem Parar</option><option value="BR_TAGGY">Taggy</option><option value="BR_VELOE">Veloe</option><option value="BR_AUTO_EXPRESO">Auto Expreso</option><option value="BR_PASSA_RAPIDO">Passa Rapido</option></select></label></div> : null}
               <div className="grid gap-2">
                 <button className="ui-button h-11 w-full gap-2 bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-50" disabled={!canEdit || calculating || !origin || !destination} onClick={() => void calculate()} type="button">{calculating ? <LoaderCircle className="animate-spin" size={17} /> : <Calculator size={17} />}Calcular rota</button>
                 {canEdit ? <button className="ui-button h-11 w-full gap-2 bg-avapex-yellow px-4 text-sm font-semibold text-avapex-black hover:bg-yellow-300 disabled:opacity-50" disabled={saving || !calculated} onClick={() => void save()} type="button">{saving ? <LoaderCircle className="animate-spin" size={17} /> : <Save size={17} />}{routeId ? 'Salvar nova versao' : 'Salvar rota'}</button> : null}
@@ -684,7 +687,9 @@ function pointBadgeClass(type: RouteTemplatePoint['type']) {
 }
 
 function RouteFacts({ definition }: { definition: Omit<RouteVersionDefinition, 'version'> }) {
-  return <div className="grid grid-cols-3 divide-x divide-zinc-200 rounded-lg border border-zinc-200 bg-zinc-50"><Fact label="Distancia" value={formatDistance(definition.distanceMeters)} /><Fact label="Duracao" value={formatDuration(definition.durationSeconds)} /><Fact label="Pontos" value={String(definition.points.length)} /></div>;
+  const toll = definition.tollEstimate;
+  const formatted = toll?.prices.map((price) => { try { return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: price.currency }).format(price.amount); } catch { return `${price.currency} ${price.amount.toFixed(2)}`; } }).join(' + ');
+  return <div className="rounded-lg border border-zinc-200 bg-zinc-50"><div className="grid grid-cols-3 divide-x divide-zinc-200"><Fact label="Distancia" value={formatDistance(definition.distanceMeters)} /><Fact label="Duracao" value={formatDuration(definition.durationSeconds)} /><Fact label="Pontos" value={String(definition.points.length)} /></div><div className="border-t border-zinc-200 px-3 py-2.5"><span className="block text-[10px] font-semibold uppercase text-zinc-500">Pedagio estimado</span><strong className="mt-0.5 block text-sm text-zinc-950">{!toll ? 'Calcule a rota para consultar' : toll.status === 'estimated' ? formatted : toll.status === 'unknown' ? 'Valor indisponivel' : 'Nenhum pedagio informado pelo Google'}</strong>{toll ? <p className="mt-1 text-xs leading-5 text-zinc-500">Estimativa para veiculos nao comerciais; tarifas para caminhoes e por eixo podem ser diferentes. Confirme antes da viagem.</p> : null}</div></div>;
 }
 
 function Fact({ label, value }: { label: string; value: string }) {

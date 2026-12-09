@@ -47,6 +47,7 @@ export function mapLightVehicleWeeklyChecklist(id: string, data: Record<string, 
     items,
     observations: readString(data.observations),
     photoUrls: readStringList(data.photoUrls),
+    nonconformities: Object.fromEntries(Object.entries(readRecord(data.nonconformities)).map(([key, value]) => { const detail = readRecord(value); return [key, { label: readString(detail.label), description: readString(detail.description), photoUrl: readString(detail.photoUrl) }]; })),
     createdAt: readDate(data.createdAt),
   };
 }

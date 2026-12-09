@@ -8,7 +8,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, increment, updateDoc } from 'firebase/firestore';
 import { auth, firestore } from '../../../core/firebase/firebaseConfig';
 import { mapFirebaseError } from '../../../core/firebase/firebaseErrors';
 import { mapUser } from '../../shared/data/mappers';
@@ -47,6 +47,8 @@ export async function loginAdmin(identifier: string, password: string): Promise<
       throw new Error('Este usuario nao possui permissao administrativa.');
     }
 
+    void registerAdminLogin(credential.user.uid);
+
     return {
       firebaseUser: credential.user,
       profile,
@@ -71,6 +73,8 @@ export async function loginAdminWithGoogle(): Promise<AdminSession> {
       throw new Error('Este usuario nao possui permissao administrativa.');
     }
 
+    void registerAdminLogin(credential.user.uid);
+
     return {
       firebaseUser: credential.user,
       profile,
@@ -85,6 +89,14 @@ export async function loginAdminWithGoogle(): Promise<AdminSession> {
 
 export async function logoutAdmin() {
   await signOut(auth);
+}
+
+async function registerAdminLogin(uid: string) {
+  try {
+    await updateDoc(doc(firestore, 'users', uid), { adminLoginCount: increment(1) });
+  } catch (error) {
+    console.warn('Nao foi possivel registrar o acesso ao painel.', error);
+  }
 }
 
 export async function requestAdminPasswordReset(identifier: string) {

@@ -363,7 +363,7 @@ export const equipmentRepository = {
   async saveMonthlyInspection(input: { inspection: EquipmentInspection; items: EquipmentInspectionItem[] }) {
     try {
       const ref = doc(firestore, 'equipmentInspections', input.inspection.id || doc(collection(firestore, 'equipmentInspections')).id);
-      const hasDivergence = input.items.some((item) => item.result !== 'ok');
+      const hasDivergence = input.items.some((item) => item.result !== 'ok' && item.result !== 'not_applicable');
       const batch = writeBatch(firestore);
       batch.set(ref, {
         id: ref.id, vehicleId: input.inspection.vehicleId, vehiclePlate: input.inspection.vehiclePlate, inspectionType: 'admin_monthly',
@@ -373,6 +373,7 @@ export const equipmentRepository = {
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       }, { merge: true });
       input.items.forEach((item) => {
+        if (item.result === 'not_applicable') return;
         batch.update(doc(firestore, 'equipment', item.equipmentId), {
           lastInspectionAt: serverTimestamp(),
           ...(item.result === 'damaged' ? { status: 'damaged' } : item.result === 'not_found' ? { status: 'under_review' } : {}),
@@ -397,7 +398,7 @@ export const equipmentRepository = {
 
   async saveEquipmentChecklist(input: { inspection: EquipmentInspection; items: EquipmentInspectionItem[]; vehicle: Vehicle }) {
     try {
-      const invalid = input.items.find((item) => item.result !== 'ok' && (!item.disposition || (item.disposition === 'replace' && !item.replacementEquipmentId)));
+      const invalid = input.items.find((item) => item.result !== 'ok' && item.result !== 'not_applicable' && (!item.disposition || (item.disposition === 'replace' && !item.replacementEquipmentId)));
       if (invalid) throw new Error(`Informe a tratativa do equipamento ${invalid.equipmentCode}.`);
 
       const replacementIds = input.items.flatMap((item) => item.disposition === 'replace' && item.replacementEquipmentId ? [item.replacementEquipmentId] : []);
@@ -411,7 +412,7 @@ export const equipmentRepository = {
         if (equipment.status !== 'in_stock') throw new Error(`${equipment.code} nao esta mais disponivel em estoque.`);
       });
 
-      const nonConformingItems = input.items.filter((item) => item.result !== 'ok');
+      const nonConformingItems = input.items.filter((item) => item.result !== 'ok' && item.result !== 'not_applicable');
       const activeAssignments = new Map(await Promise.all(nonConformingItems.map(async (item) => [
         item.equipmentId,
         await getDocs(query(collection(firestore, 'equipmentAssignments'), where('equipmentId', '==', item.equipmentId), where('status', '==', 'active'))),
@@ -428,12 +429,13 @@ export const equipmentRepository = {
         referenceMonth: input.inspection.referenceMonth, referenceYear: input.inspection.referenceYear,
         performedAt: serverTimestamp(), performedByUserId: auth.currentUser?.uid ?? '',
         responsibleDriverId: input.inspection.responsibleDriverId, responsibleDriverName: input.inspection.responsibleDriverName,
-        status: cleanItems.some((item) => item.result !== 'ok') ? 'divergence' : 'completed', notes: input.inspection.notes.trim(),
+        status: cleanItems.some((item) => item.result !== 'ok' && item.result !== 'not_applicable') ? 'divergence' : 'completed', notes: input.inspection.notes.trim(),
         inspectionLocation: input.inspection.inspectionLocation?.trim() ?? '', location: input.inspection.location ?? null,
         signaturePoints: input.inspection.signaturePoints ?? [], items: cleanItems, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
 
       input.items.forEach((item) => {
+        if (item.result === 'not_applicable') return;
         const oldRef = doc(firestore, 'equipment', item.equipmentId);
         if (item.result === 'ok') {
           batch.update(oldRef, { lastInspectionAt: serverTimestamp(), updatedAt: serverTimestamp() });

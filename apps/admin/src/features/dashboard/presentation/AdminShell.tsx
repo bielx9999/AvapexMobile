@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
-import { firestore } from '../../../core/firebase/firebaseConfig';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { firestore, storage } from '../../../core/firebase/firebaseConfig';
 import {
-  Bell,
+  ArrowLeft,
+  Calculator,
   ChevronDown,
   ClipboardCheck,
   Boxes,
@@ -10,7 +12,6 @@ import {
   ListChecks,
   FileCheck2,
   FolderOpen,
-  ShieldCheck,
   BarChart3,
   Fuel,
   Gauge,
@@ -22,7 +23,6 @@ import {
   PanelLeftOpen,
   PackageCheck,
   Route,
-  Settings2,
   Truck,
   Users,
   Wrench,
@@ -32,13 +32,15 @@ import {
 import avapexLogo from '../../../assets/images/avapex_transportes_logo.png';
 import avapexMinimalLogo from '../../../assets/images/avapex_minimal_logo.png';
 import { logoutAdmin, type AdminSession } from '../../auth/data/authRepository';
+import { ProfileSettingsPage } from './ProfileSettingsPage';
+import { NotificationCenter } from '../../notifications/NotificationCenter';
+import type { AppUser } from '../../shared/domain/models';
 
 export type AdminPage =
   | 'scheduling'
   | 'route-planner'
   | 'deliveries'
   | 'checklists'
-  | 'security-inspections'
   | 'equipment-checklists'
   | 'receipts'
   | 'fueling'
@@ -50,7 +52,8 @@ export type AdminPage =
   | 'light-vehicle-maintenance'
   | 'localities'
   | 'onedrive'
-  | 'powerbi';
+  | 'powerbi'
+  | 'antt-calculator';
 
 type NavSection = {
   icon: LucideIcon;
@@ -64,11 +67,9 @@ const navSections: NavSection[] = [
     label: 'Operacao',
     items: [
       { icon: Route, key: 'scheduling', label: 'Programacao' },
-      { icon: Navigation, key: 'route-planner', label: 'Roteirizador' },
       { icon: ListChecks, key: 'deliveries', label: 'Gestao de Entregas' },
       { icon: FileCheck2, key: 'receipts', label: 'Comprovantes' },
       { icon: Fuel, key: 'fueling', label: 'Abastecimento' },
-      { icon: Boxes, key: 'equipment', label: 'Equipamentos' },
     ],
   },
   {
@@ -76,8 +77,8 @@ const navSections: NavSection[] = [
     label: 'CheckLists',
     items: [
       { icon: ClipboardCheck, key: 'checklists', label: 'Checklists operacionais' },
-      { icon: ShieldCheck, key: 'security-inspections', label: 'Inspecoes de seguranca' },
       { icon: PackageCheck, key: 'equipment-checklists', label: 'Checklist de equipamentos' },
+      { icon: Boxes, key: 'equipment', label: 'Equipamentos' },
     ],
   },
   {
@@ -105,6 +106,14 @@ const navSections: NavSection[] = [
       { icon: Wrench, key: 'light-vehicle-maintenance', label: 'Revisoes por km' },
     ],
   },
+  {
+    icon: Wrench,
+    label: 'Ferramentas',
+    items: [
+      { icon: Navigation, key: 'route-planner', label: 'Roteirizador' },
+      { icon: Calculator, key: 'antt-calculator', label: 'Calculadora ANTT' },
+    ],
+  },
 ];
 
 type AdminShellProps = {
@@ -114,6 +123,7 @@ type AdminShellProps = {
   headerActions?: ReactNode;
   onNavigate: (page: AdminPage) => void;
   session: AdminSession;
+  users: AppUser[];
   title: string;
 };
 
@@ -124,20 +134,56 @@ export function AdminShell({
   headerActions,
   onNavigate,
   session,
+  users,
   title,
 }: AdminShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [hiddenPages, setHiddenPages] = useState<string[]>([]);
-  const [menuSettingsOpen, setMenuSettingsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [menuError, setMenuError] = useState('');
   const [savingMenu, setSavingMenu] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [accountName, setAccountName] = useState(session.profile.name || '');
+  const [photoUrl, setPhotoUrl] = useState(session.profile.photoUrl || '');
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [displayInitials, setDisplayInitials] = useState('');
+  const [fontSize, setFontSize] = useState<'normal' | 'large' | 'larger'>('normal');
+  const [fontFamily, setFontFamily] = useState<'inter' | 'arial'>('inter');
+  const [loginCount, setLoginCount] = useState(0);
+  const [draftName, setDraftName] = useState('');
+  const [draftInitials, setDraftInitials] = useState('');
+  const [draftFontSize, setDraftFontSize] = useState<'normal' | 'large' | 'larger'>('normal');
+  const [draftFontFamily, setDraftFontFamily] = useState<'inter' | 'arial'>('inter');
 
   useEffect(() => onSnapshot(doc(firestore, 'users', session.firebaseUser.uid), (snapshot) => {
-    const value: unknown = snapshot.data()?.hiddenAdminPages;
+    const data = snapshot.data();
+    const value: unknown = data?.hiddenAdminPages;
     setHiddenPages(Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+    setDisplayName(typeof data?.dashboardDisplayName === 'string' ? data.dashboardDisplayName : '');
+    setAccountName(typeof data?.name === 'string' ? data.name : '');
+    setPhotoUrl(typeof data?.photoUrl === 'string' ? data.photoUrl : '');
+    setDisplayInitials(typeof data?.dashboardInitials === 'string' ? data.dashboardInitials : '');
+    setFontSize(data?.dashboardFontSize === 'large' || data?.dashboardFontSize === 'larger' ? data.dashboardFontSize : 'normal');
+    setFontFamily(data?.dashboardFontFamily === 'arial' ? 'arial' : 'inter');
+    setLoginCount(typeof data?.adminLoginCount === 'number' && Number.isFinite(data.adminLoginCount) ? Math.max(0, data.adminLoginCount) : 0);
   }, () => setMenuError('Nao foi possivel carregar as preferencias do menu.')), [session.firebaseUser.uid]);
+
+  useEffect(() => {
+    if (!photoFile) { setPhotoPreview(''); return; }
+    const url = URL.createObjectURL(photoFile);
+    setPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photoFile]);
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = fontSize === 'larger' ? '112.5%' : fontSize === 'large' ? '106.25%' : '';
+    document.body.style.fontFamily = fontFamily === 'arial' ? 'Arial, sans-serif' : '';
+    return () => { document.documentElement.style.fontSize = ''; document.body.style.fontFamily = ''; };
+  }, [fontSize, fontFamily]);
 
   async function togglePage(page: AdminPage) {
     const next = hiddenPages.includes(page) ? hiddenPages.filter((item) => item !== page) : [...hiddenPages, page];
@@ -152,9 +198,60 @@ export function AdminShell({
     }
   }
 
-  const initials = getInitials(session.profile.name || session.firebaseUser.email || 'A');
+  const name = displayName.trim() || accountName || 'Administrador';
+  const initials = displayInitials.trim() || getInitials(name || session.firebaseUser.email || 'A');
+
+  function openProfile() {
+    setDraftName(accountName || displayName);
+    setDraftInitials(displayInitials);
+    setPhotoFile(null);
+    setDraftFontSize(fontSize);
+    setDraftFontFamily(fontFamily);
+    setMenuError('');
+    setProfileSaved(false);
+    setProfileOpen(true);
+    setMobileMenuOpen(false);
+  }
+
+  async function saveProfile(section: 'account' | 'appearance') {
+    setSavingMenu(true);
+    setMenuError('');
+    try {
+      if (section === 'account') {
+        const nextName = draftName.trim();
+        if (!nextName) { setMenuError('Informe o nome do perfil.'); return; }
+        let nextPhoto = photoUrl;
+        if (photoFile) {
+          const target = ref(storage, `drivers/${session.firebaseUser.uid}/profile/admin-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+          await uploadBytes(target, photoFile, { contentType: photoFile.type });
+          nextPhoto = await getDownloadURL(target);
+        }
+        await updateDoc(doc(firestore, 'users', session.firebaseUser.uid), { name: nextName, dashboardDisplayName: nextName, dashboardInitials: draftInitials.trim().toUpperCase(), photoUrl: nextPhoto });
+        setPhotoFile(null);
+      } else {
+        await updateDoc(doc(firestore, 'users', session.firebaseUser.uid), { dashboardFontSize: draftFontSize, dashboardFontFamily: draftFontFamily });
+      }
+      setProfileSaved(true);
+    } catch {
+      setMenuError('Não foi possível salvar as configurações do perfil.');
+    } finally {
+      setSavingMenu(false);
+    }
+  }
+
+  function selectProfilePhoto(file: File | null) {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setMenuError('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.');
+      return;
+    }
+    setMenuError('');
+    setProfileSaved(false);
+    setPhotoFile(file);
+  }
 
   function handleNavigate(page: AdminPage) {
+    setProfileOpen(false);
     onNavigate(page);
     setMobileMenuOpen(false);
   }
@@ -184,14 +281,14 @@ export function AdminShell({
             if (!section.items.length) return null;
             const SectionIcon = section.icon;
             const isSectionCollapsed = collapsedSections[section.label] ?? false;
-            const hasActiveItem = section.items.some((item) => item.key === activePage);
+            const hasActiveItem = !profileOpen && section.items.some((item) => item.key === activePage);
 
             if (sidebarCollapsed) {
               return (
                 <div className="space-y-1 border-b border-white/10 pb-4 last:border-0" key={section.label}>
                   {section.items.map((item) => (
                     <NavItem
-                      active={item.key === activePage}
+                      active={!profileOpen && item.key === activePage}
                       collapsed
                       icon={item.icon}
                       key={item.key}
@@ -228,7 +325,7 @@ export function AdminShell({
                     <div className="space-y-1">
                       {section.items.map((item) => (
                         <NavItem
-                          active={item.key === activePage}
+                          active={!profileOpen && item.key === activePage}
                           icon={item.icon}
                           key={item.key}
                           label={item.label}
@@ -245,27 +342,16 @@ export function AdminShell({
       </nav>
 
       <div className={`shrink-0 border-t border-white/10 py-3 ${sidebarCollapsed ? 'px-2' : 'px-3'}`}>
-        <button aria-label="Personalizar menu" className={`ui-button h-10 text-sm text-zinc-300 hover:bg-white/[0.08] hover:text-white ${sidebarCollapsed ? 'w-full px-0' : 'w-full justify-start gap-3 px-3'}`} onClick={() => setMenuSettingsOpen(true)} title="Personalizar menu" type="button"><Settings2 size={17} />{!sidebarCollapsed ? 'Personalizar menu' : null}</button>
-        <div className={`mb-2 flex items-center ${sidebarCollapsed ? 'justify-center' : 'gap-3 px-2 py-2'}`} title={session.firebaseUser.email ?? undefined}>
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-avapex-yellow text-xs font-bold text-avapex-black">
-            {initials}
+        <button aria-label="Abrir configurações do perfil" className={`flex w-full items-center rounded-md text-left hover:bg-white/[0.08] ${sidebarCollapsed ? 'justify-center py-2' : 'gap-3 px-2 py-2'}`} onClick={openProfile} title="Meu perfil" type="button">
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-avapex-yellow text-xs font-bold text-avapex-black">
+            {initials}{photoUrl ? <img alt="" className="absolute inset-0 h-full w-full object-cover" key={photoUrl} src={photoUrl} onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : null}
           </span>
           {!sidebarCollapsed ? (
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-white">{session.profile.name || 'Administrador'}</p>
-              <p className="truncate text-xs text-zinc-500">{session.firebaseUser.email}</p>
-            </div>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium text-white">{name}</span>
+              <span className="block truncate text-xs text-zinc-400">{session.firebaseUser.email}</span>
+            </span>
           ) : null}
-        </div>
-        <button
-          aria-label="Sair"
-          className={`ui-button h-10 text-sm text-zinc-300 hover:bg-white/[0.08] hover:text-white ${sidebarCollapsed ? 'w-full px-0' : 'w-full justify-start gap-3 px-3'}`}
-          onClick={() => void logoutAdmin()}
-          title="Sair"
-          type="button"
-        >
-          <LogOut size={17} />
-          {!sidebarCollapsed ? 'Sair' : null}
         </button>
       </div>
     </div>
@@ -273,7 +359,6 @@ export function AdminShell({
 
   return (
     <main className="min-h-screen bg-canvas text-avapex-ink">
-      {menuSettingsOpen ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4"><section aria-labelledby="menu-settings-title" aria-modal="true" className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-lg bg-white shadow-xl" role="dialog"><header className="flex items-center justify-between border-b border-zinc-200 px-5 py-4"><h2 className="text-base font-semibold" id="menu-settings-title">Personalizar menu</h2><button aria-label="Fechar" className="ui-icon-button h-9 w-9" onClick={() => setMenuSettingsOpen(false)} type="button"><X size={18} /></button></header><div className="overflow-y-auto p-5">{menuError ? <p className="mb-3 text-sm text-red-700" role="alert">{menuError}</p> : null}<div className="space-y-5">{navSections.map((section) => <fieldset key={section.label}><legend className="mb-2 text-xs font-semibold uppercase text-zinc-500">{section.label}</legend><div className="grid gap-2 sm:grid-cols-2">{section.items.map((item) => <label className="flex items-center gap-2 text-sm text-zinc-800" key={item.key}><input checked={!hiddenPages.includes(item.key)} disabled={savingMenu} onChange={() => void togglePage(item.key)} type="checkbox" />{item.label}</label>)}</div></fieldset>)}</div></div><footer className="flex justify-end border-t border-zinc-200 px-5 py-3"><button className="ui-button h-10 bg-zinc-900 px-4 text-sm font-medium text-white" onClick={() => setMenuSettingsOpen(false)} type="button">Concluir</button></footer></section></div> : null}
       <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-white/10 bg-avapex-black text-white transition-[width] duration-200 lg:block ${sidebarCollapsed ? 'w-[76px]' : 'w-64'}`}>
         {sidebar}
         <button
@@ -305,23 +390,22 @@ export function AdminShell({
             <button aria-label="Abrir menu" className="ui-icon-button h-9 w-9 shrink-0 border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 lg:hidden" onClick={() => setMobileMenuOpen(true)} type="button">
               <Menu size={18} />
             </button>
+            {profileOpen ? <button aria-label="Voltar à página anterior" className="ui-icon-button h-9 w-9 shrink-0 border-zinc-200 bg-white text-zinc-700" onClick={() => setProfileOpen(false)} type="button"><ArrowLeft size={18} /></button> : null}
             <div className="min-w-0 flex-1">
-              <p className="hidden text-xs font-medium text-zinc-500 sm:block">{category} / {title}</p>
+              <p className="hidden text-xs font-medium text-zinc-500 sm:block">{profileOpen ? 'Conta / Meu perfil' : `${category} / ${title}`}</p>
               <div className="flex items-baseline gap-3">
-                <h1 className="truncate text-xl font-semibold text-zinc-950">{title}</h1>
+                <h1 className="truncate text-xl font-semibold text-zinc-950">{profileOpen ? 'Meu perfil' : title}</h1>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {headerActions}
-              <button aria-label="Notificacoes" className="ui-icon-button h-9 w-9 border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950" title="Notificacoes" type="button">
-                <Bell size={17} />
-              </button>
+              {!profileOpen ? headerActions : null}
+              <NotificationCenter uid={session.firebaseUser.uid} users={users} onNavigate={handleNavigate} />
             </div>
           </div>
         </header>
 
         <div className="mx-auto w-full max-w-[1920px] px-4 py-5 sm:px-6 sm:py-6">
-          {children}
+          {profileOpen ? <ProfileSettingsPage name={name} initials={initials} photoUrl={photoUrl} photoPreview={photoPreview} email={session.firebaseUser.email ?? ''} loginCount={loginCount} draftName={draftName} draftInitials={draftInitials} draftFontSize={draftFontSize} draftFontFamily={draftFontFamily} setDraftName={(value) => { setDraftName(value); setProfileSaved(false); }} setDraftInitials={(value) => { setDraftInitials(value); setProfileSaved(false); }} setDraftFontSize={(value) => { setDraftFontSize(value); setProfileSaved(false); }} setDraftFontFamily={(value) => { setDraftFontFamily(value); setProfileSaved(false); }} sections={navSections} hiddenPages={hiddenPages} saving={savingMenu} error={menuError} saved={profileSaved} onPhotoSelect={selectProfilePhoto} onTogglePage={(page) => void togglePage(page)} onSave={(section) => void saveProfile(section)} onLogout={() => void logoutAdmin()} /> : children}
         </div>
       </section>
     </main>

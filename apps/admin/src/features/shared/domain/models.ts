@@ -31,7 +31,7 @@ export type EquipmentType = 'strap' | 'ratchet' | 'chain' | 'tensioner' | 'tarp'
 export type EquipmentStatus = 'in_stock' | 'assigned' | 'in_use' | 'damaged' | 'under_review' | 'lost' | 'retired';
 export type EquipmentMovementType = 'registration' | 'stock_entry' | 'assignment' | 'transfer' | 'return' | 'lost' | 'found' | 'retirement';
 export type EquipmentInspectionStatus = 'pending' | 'completed' | 'divergence' | 'not_applicable';
-export type EquipmentInspectionResult = 'ok' | 'damaged' | 'not_found' | 'divergence';
+export type EquipmentInspectionResult = 'ok' | 'damaged' | 'not_found' | 'divergence' | 'not_applicable';
 export type EquipmentOccurrenceType = 'damaged' | 'not_found' | 'lost' | 'divergence' | 'other';
 export type EquipmentOccurrenceStatus = 'open' | 'under_review' | 'resolved';
 export type RouteStatus = 'draft' | 'planned' | 'assigned' | 'in_progress' | 'completed' | 'cancelled';
@@ -145,6 +145,7 @@ export type RouteVersionDefinition = {
   durationSeconds: number;
   encodedPolyline: string;
   path: Array<{ latitude: number; longitude: number }>;
+  tollEstimate?: { status: 'estimated' | 'unknown' | 'none'; prices: Array<{ currency: string; amount: number }>; calculatedAt: string };
 };
 
 export type RouteVersion = RouteVersionDefinition & {
@@ -221,6 +222,7 @@ export type LightVehicleWeeklyChecklist = {
   items: Record<string, 'ok' | 'attention' | 'not_ok' | 'na'>;
   observations: string;
   photoUrls: string[];
+  nonconformities?: Record<string, { label: string; description: string; photoUrl: string }>;
   createdAt: Date | null;
 };
 

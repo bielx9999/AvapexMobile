@@ -119,7 +119,7 @@ export function LocalitiesPage({ loading, localities, onChanged }: LocalitiesPag
 
   return (
     <>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard icon={<MapPin size={18} />} label="Localidades" value={localities.length} />
         <MetricCard icon={<MapPin size={18} />} label="Ativas" tone="success" value={localities.filter((item) => item.status === 'active').length} />
         <MetricCard icon={<AlertTriangle size={18} />} label="Para revisar" tone="warning" value={localities.filter((item) => item.needsReview).length} />
@@ -130,6 +130,8 @@ export function LocalitiesPage({ loading, localities, onChanged }: LocalitiesPag
 
       <section className="ui-card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-zinc-200 p-4 xl:flex-row xl:items-end">
+          <label className="relative block sm:hidden"><span className="sr-only">Pesquisar localidade</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={16} /><input className="ui-input h-10 w-full pl-9 pr-3 text-sm" onChange={(event) => setQuery(event.target.value)} placeholder="Buscar localidade" value={query} /></label>
+          <div className="hidden min-w-0 flex-1 flex-wrap gap-3 sm:flex xl:items-end">
           <label className="min-w-56 flex-1">
             <span className="mb-1.5 block text-xs font-medium text-zinc-600">Pesquisar localidade</span>
             <span className="relative block">
@@ -157,6 +159,7 @@ export function LocalitiesPage({ loading, localities, onChanged }: LocalitiesPag
             <input checked={reviewOnly} onChange={(event) => setReviewOnly(event.target.checked)} type="checkbox" />
             Com pendencia
           </label>
+          </div>
           <div className="flex gap-2">
             <button className="ui-button h-10 gap-2 border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 hover:bg-zinc-50" onClick={() => setImportOpen(true)} type="button">
               <FileUp size={16} /> Importar
@@ -167,7 +170,8 @@ export function LocalitiesPage({ loading, localities, onChanged }: LocalitiesPag
           </div>
         </div>
 
-        {loading ? <TableSkeleton columns={7} rows={7} /> : filtered.length === 0 ? (
+        {query.trim() ? <div className="divide-y divide-zinc-100 sm:hidden">{filtered.map((locality) => <div className="flex items-center gap-3 px-4 py-3" key={locality.id}><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold text-zinc-900">{locality.reference}</p><p className="mt-1 break-words text-xs text-zinc-500">{locality.city} - {locality.uf}</p><p className="mt-1 break-words text-xs text-zinc-500">{locality.address}</p></div><ActionIconButton label="Visualizar localidade" onClick={() => setViewing(toForm(locality))}><Eye size={16} /></ActionIconButton><ActionIconButton label="Editar localidade" onClick={() => setEditing(toForm(locality))}><Pencil size={16} /></ActionIconButton></div>)}{!filtered.length && !loading ? <p className="px-4 py-5 text-sm text-zinc-500">Nenhuma localidade encontrada.</p> : null}</div> : null}
+        <div className="hidden sm:block">{loading ? <TableSkeleton columns={7} rows={7} /> : filtered.length === 0 ? (
           <EmptyState description="Ajuste os filtros ou cadastre um novo ponto operacional." title="Nenhuma localidade encontrada" />
         ) : (
           <div className="overflow-x-auto">
@@ -209,7 +213,7 @@ export function LocalitiesPage({ loading, localities, onChanged }: LocalitiesPag
               </tbody>
             </table>
           </div>
-        )}
+        )}</div>
       </section>
 
       {editing ? <LocalityEditor form={editing} onClose={() => setEditing(null)} onSaved={onChanged} /> : null}

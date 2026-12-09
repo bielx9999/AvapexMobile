@@ -33,15 +33,13 @@ const EquipmentPage = lazy(async () => ({
 const EquipmentChecklistsPage = lazy(async () => ({
   default: (await import('../../equipment/presentation/EquipmentChecklistsPage')).EquipmentChecklistsPage,
 }));
-const SecurityInspectionsPage = lazy(async () => ({
-  default: (await import('../../security-inspections/presentation/SecurityInspectionsPage')).SecurityInspectionsPage,
-}));
 const DocumentationReportsPage = lazy(async () => ({
   default: (await import('../../documentation-reports/presentation/DocumentationReportsPage')).DocumentationReportsPage,
 }));
 const LightVehiclesPage = lazy(async () => ({
   default: (await import('../../light-vehicles/presentation/LightVehiclesPage')).LightVehiclesPage,
 }));
+const CalculadoraAntt = lazy(async () => ({ default: (await import('../../antt/presentation/CalculadoraAntt')).CalculadoraAntt }));
 
 type AdminData = {
   users: AppUser[];
@@ -53,7 +51,6 @@ type AdminData = {
   localities: Locality[];
   routeTemplates: RouteTemplate[];
   fueling: FuelingRecord[];
-  securityInspections: import('../../shared/domain/models').SecurityInspection[];
   lightVehicleChecklists: import('../../shared/domain/models').LightVehicleWeeklyChecklist[];
   lightVehicleMaintenances: import('../../shared/domain/models').LightVehicleMaintenance[];
 };
@@ -68,7 +65,6 @@ const emptyData: AdminData = {
   localities: [],
   routeTemplates: [],
   fueling: [],
-  securityInspections: [],
   lightVehicleChecklists: [],
   lightVehicleMaintenances: [],
 };
@@ -79,13 +75,12 @@ type AdminDashboardProps = {
 
 const pageConfig: Record<AdminPage, { category: string; title: string }> = {
   checklists: { category: 'CheckLists', title: 'Checklists operacionais' },
-  'security-inspections': { category: 'CheckLists', title: 'Inspecoes de seguranca' },
   'equipment-checklists': { category: 'CheckLists', title: 'Checklist de equipamentos' },
   fueling: { category: 'Operacao', title: 'Abastecimento' },
-  equipment: { category: 'Operacao', title: 'Equipamentos de Amarracao' },
+  equipment: { category: 'CheckLists', title: 'Equipamentos de Amarracao' },
   deliveries: { category: 'Operacao', title: 'Gestao de Entregas' },
   receipts: { category: 'Operacao', title: 'Comprovantes' },
-  'route-planner': { category: 'Operacao', title: 'Roteirizador' },
+  'route-planner': { category: 'Ferramentas', title: 'Roteirizador' },
   scheduling: { category: 'Operacao', title: 'Programacao' },
   users: { category: 'Cadastros', title: 'Usuarios' },
   vehicles: { category: 'Cadastros', title: 'Veiculos' },
@@ -95,6 +90,7 @@ const pageConfig: Record<AdminPage, { category: string; title: string }> = {
   localities: { category: 'Cadastros', title: 'Localidades' },
   onedrive: { category: 'Documentacao', title: 'OneDrive' },
   powerbi: { category: 'Documentacao', title: 'Power BI' },
+  'antt-calculator': { category: 'Ferramentas', title: 'Calculadora ANTT' },
 };
 
 export function AdminDashboard({ session }: AdminDashboardProps) {
@@ -108,7 +104,7 @@ export function AdminDashboard({ session }: AdminDashboardProps) {
     setLoading(true);
     setError('');
     try {
-      const [users, vehicles, trips, checklists, receipts, deliveries, fueling, localities, routeTemplates, securityInspections, lightVehicleChecklists, lightVehicleMaintenances] = await Promise.all([
+      const [users, vehicles, trips, checklists, receipts, deliveries, fueling, localities, routeTemplates, lightVehicleChecklists, lightVehicleMaintenances] = await Promise.all([
         adminReadRepository.users(),
         adminReadRepository.vehicles(),
         adminReadRepository.trips(),
@@ -118,11 +114,10 @@ export function AdminDashboard({ session }: AdminDashboardProps) {
         adminReadRepository.fuelingRecords(),
         adminReadRepository.localities(),
         adminReadRepository.routeTemplates(),
-        adminReadRepository.securityInspections(),
         adminReadRepository.lightVehicleWeeklyChecklists(),
         adminReadRepository.lightVehicleMaintenances(),
       ]);
-      setData({ users, vehicles, trips, checklists, receipts, deliveries, fueling, localities, routeTemplates, securityInspections, lightVehicleChecklists, lightVehicleMaintenances });
+      setData({ users, vehicles, trips, checklists, receipts, deliveries, fueling, localities, routeTemplates, lightVehicleChecklists, lightVehicleMaintenances });
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Erro ao carregar painel.');
     } finally {
@@ -208,6 +203,7 @@ export function AdminDashboard({ session }: AdminDashboardProps) {
       headerActions={headerActions}
       onNavigate={setActivePage}
       session={session}
+      users={data.users}
       title={currentPage.title}
     >
       <div className="ui-page-stack">
@@ -236,8 +232,6 @@ export function AdminDashboard({ session }: AdminDashboardProps) {
               showFilters={showChecklistFilters}
               users={data.users}
             />
-          ) : activePage === 'security-inspections' ? (
-            <SecurityInspectionsPage inspections={data.securityInspections} loading={loading} users={data.users} vehicles={data.vehicles} />
           ) : activePage === 'equipment-checklists' ? (
             <EquipmentChecklistsPage currentUser={session.profile} users={data.users} vehicles={data.vehicles} />
           ) : activePage === 'receipts' ? (
@@ -256,7 +250,9 @@ export function AdminDashboard({ session }: AdminDashboardProps) {
           ) : activePage === 'vehicles' ? (
             <VehiclesPage vehicles={data.vehicles} users={data.users} loading={loading} onChanged={loadData} />
           ) : activePage === 'light-vehicles' || activePage === 'light-vehicle-checklists' || activePage === 'light-vehicle-maintenance' ? (
-            <LightVehiclesPage checklists={data.lightVehicleChecklists} initialTab={activePage === 'light-vehicle-maintenance' ? 'maintenance' : 'checklist'} loading={loading} maintenances={data.lightVehicleMaintenances} onChanged={loadData} users={data.users} vehicles={data.vehicles} />
+            <LightVehiclesPage checklists={data.lightVehicleChecklists} currentUser={session.profile} initialTab={activePage === 'light-vehicle-maintenance' ? 'maintenance' : 'checklist'} loading={loading} maintenances={data.lightVehicleMaintenances} onChanged={loadData} users={data.users} vehicles={data.vehicles} />
+          ) : activePage === 'antt-calculator' ? (
+            <CalculadoraAntt />
           ) : activePage === 'onedrive' ? (
             <DocumentationReportsPage view="onedrive" />
           ) : activePage === 'powerbi' ? (

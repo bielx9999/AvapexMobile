@@ -144,7 +144,7 @@ export function VehiclesPage({ vehicles, users, loading, onChanged }: VehiclesPa
 
       <section className="ui-card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-zinc-200 px-4 py-3 md:flex-row md:items-center md:justify-between">
-          <p className="text-sm text-zinc-500">{filteredVehicles.length} veiculos encontrados</p>
+          <p className="hidden text-sm text-zinc-500 sm:block">{filteredVehicles.length} veiculos encontrados</p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <button
               className="ui-button flex h-10 items-center justify-center gap-2 border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
@@ -182,7 +182,8 @@ export function VehiclesPage({ vehicles, users, loading, onChanged }: VehiclesPa
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {query.trim() ? <div className="divide-y divide-zinc-100 sm:hidden">{filteredVehicles.map((vehicle) => <div className="flex items-center gap-3 px-4 py-3" key={vehicle.id}><div className="min-w-0 flex-1"><p className="text-sm font-semibold text-zinc-900">{vehicle.plate} <span className="font-normal text-zinc-500">{vehicle.fleetNumber}</span></p><p className="mt-1 text-xs text-zinc-500">{vehicleTypeLabel(vehicle.type)} · {vehicleStatusLabel(vehicle.status)}</p>{vehicle.currentDriverName ? <p className="mt-1 break-words text-xs text-zinc-500">{vehicle.currentDriverName}</p> : null}</div><ActionIconButton label="Editar veiculo" disabled={busyId === vehicle.id} onClick={() => openEditForm(vehicle)}><Pencil size={17} /></ActionIconButton></div>)}{!filteredVehicles.length && !loading ? <p className="px-4 py-5 text-sm text-zinc-500">Nenhum veiculo encontrado.</p> : null}</div> : null}
+        <div className="hidden overflow-x-auto sm:block">
           <table className="ui-table min-w-[940px]">
             <thead>
               <tr>

@@ -147,7 +147,7 @@ export function UsersPage({ users, loading, currentUid, onChanged }: UsersPagePr
 
       <section className="ui-card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-zinc-200 px-4 py-3 md:flex-row md:items-center md:justify-between">
-          <p className="text-sm text-zinc-500">{filteredUsers.length} usuarios encontrados</p>
+          <p className="hidden text-sm text-zinc-500 sm:block">{filteredUsers.length} usuarios encontrados</p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <button
               className="ui-button flex h-10 items-center justify-center gap-2 border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
@@ -173,7 +173,7 @@ export function UsersPage({ users, loading, currentUid, onChanged }: UsersPagePr
               <Plus size={18} />
               Novo Usuario
             </button>
-            <select aria-label="Filtrar por perfil" className="ui-input h-10 px-3 text-sm" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as 'all' | UserRole)}>
+            <select aria-label="Filtrar por perfil" className="ui-input hidden h-10 px-3 text-sm sm:block" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as 'all' | UserRole)}>
               <option value="all">Todos os perfis</option>
               <option value="admin">Administrativo</option>
               <option value="driver">Motorista</option>
@@ -190,7 +190,8 @@ export function UsersPage({ users, loading, currentUid, onChanged }: UsersPagePr
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {query.trim() ? <div className="divide-y divide-zinc-100 sm:hidden">{filteredUsers.map((user) => <div className="flex items-center gap-3 px-4 py-3" key={user.uid}><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold text-zinc-900">{user.name || '-'}</p><p className="break-all text-xs text-zinc-500">{user.email}</p><p className="mt-1 text-xs text-zinc-500">{user.role === 'admin' ? 'Administrativo' : 'Motorista'} · {user.status === 'active' ? 'Ativo' : 'Bloqueado'}</p></div><ActionIconButton label="Editar usuario" disabled={busyUid === user.uid} onClick={() => openEditForm(user)}><Pencil size={17} /></ActionIconButton></div>)}{!filteredUsers.length && !loading ? <p className="px-4 py-5 text-sm text-zinc-500">Nenhum usuario encontrado.</p> : null}</div> : null}
+        <div className="hidden overflow-x-auto sm:block">
           <table className="ui-table min-w-[900px]">
             <thead>
               <tr>

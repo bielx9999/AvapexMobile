@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { firestore } from '../../../core/firebase/firebaseConfig';
 import { observeAuth, loadUserProfile, type AdminSession } from '../data/authRepository';
 
 type SessionState =
@@ -37,6 +39,22 @@ export function useAdminSession(): SessionState {
       }
     });
   }, []);
+
+  const uid = state.session?.firebaseUser.uid;
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(doc(firestore, 'users', uid), (snapshot) => {
+      const data = snapshot.data();
+      if (!data) return;
+      setState((current) => {
+        if (current.status !== 'signed_in' || current.session.firebaseUser.uid !== uid) return current;
+        const name = typeof data.name === 'string' ? data.name : current.session.profile.name;
+        const photoUrl = typeof data.photoUrl === 'string' ? data.photoUrl : current.session.profile.photoUrl;
+        if (name === current.session.profile.name && photoUrl === current.session.profile.photoUrl) return current;
+        return { ...current, session: { ...current.session, profile: { ...current.session.profile, name, photoUrl } } };
+      });
+    }, (error) => console.warn('Nao foi possivel atualizar o perfil da sessao.', error));
+  }, [uid]);
 
   return state;
 }
