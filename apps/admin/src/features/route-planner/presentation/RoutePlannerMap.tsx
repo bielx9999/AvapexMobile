@@ -18,24 +18,24 @@ type SelectedLocation = { latitude: number; longitude: number };
 
 export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, path, points }: RoutePlannerMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const directionsListenerRef = useRef<google.maps.MapsEventListener | null>(null);
-  const directionsRendererRef = useRef<google.maps.DirectionsRenderer | null>(null);
-  const directionsServiceRef = useRef<google.maps.DirectionsService | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const trafficLayerRef = useRef<google.maps.TrafficLayer | null>(null);
   const markersRef = useRef<google.maps.marker.AdvancedMarkerElement[]>([]);
   const polylineRef = useRef<google.maps.Polyline | null>(null);
+  const previewPathRef = useRef<google.maps.LatLngLiteral[]>([]);
+  const dragStateRef = useRef<RouteDragState | null>(null);
+  const dragMarkerRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const pointsRef = useRef<RouteTemplatePoint[]>([]);
   const clickListenerRef = useRef<google.maps.MapsEventListener | null>(null);
+  const mapMoveListenerRef = useRef<google.maps.MapsEventListener | null>(null);
+  const mapUpListenerRef = useRef<google.maps.MapsEventListener | null>(null);
   const onMapClickRef = useRef(onMapClick);
   const onRouteDragRef = useRef(onRouteDrag);
   const addingViaRef = useRef(addingVia);
-  const suppressDirectionsChangeRef = useRef(false);
-  const skipNextRouteRequestRef = useRef(false);
   const skipNextFitRef = useRef(false);
   const routeRequestKeyRef = useRef('');
   const fitKeyRef = useRef('');
-  const dragSyncTimeoutRef = useRef<number | null>(null);
   const routeRequestTimeoutRef = useRef<number | null>(null);
   const routeRequestIdRef = useRef(0);
   const [mapReady, setMapReady] = useState(false);
@@ -43,6 +43,7 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
   const [trafficVisible, setTrafficVisible] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
   const [error, setError] = useState('');
+  const [routeError, setRouteError] = useState('');
   const pointKey = useMemo(() => points.map((point) => `${point.id}:${point.type}:${point.latitude.toFixed(6)},${point.longitude.toFixed(6)}`).join('|'), [points]);
 
   useEffect(() => {
@@ -56,6 +57,10 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
   useEffect(() => {
     addingViaRef.current = addingVia;
   }, [addingVia]);
+
+  useEffect(() => {
+    pointsRef.current = points;
+  }, [points]);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,27 +97,9 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
           infoWindowRef.current?.setPosition(event.latLng);
           infoWindowRef.current?.open({ map: mapRef.current });
         });
-        directionsServiceRef.current = new google.maps.DirectionsService();
-        directionsRendererRef.current = new google.maps.DirectionsRenderer({
-          draggable: true,
-          map: mapRef.current,
-          preserveViewport: true,
-          suppressMarkers: true,
-        });
-        directionsListenerRef.current = directionsRendererRef.current.addListener('directions_changed', () => {
-          if (suppressDirectionsChangeRef.current) return;
-          const directions = directionsRendererRef.current?.getDirections();
-          const viaPoints = extractDraggedViaPoints(directions);
-          if (viaPoints.length > 0) {
-            if (dragSyncTimeoutRef.current !== null) window.clearTimeout(dragSyncTimeoutRef.current);
-            dragSyncTimeoutRef.current = window.setTimeout(() => {
-              skipNextRouteRequestRef.current = true;
-              skipNextFitRef.current = true;
-              onRouteDragRef.current(viaPoints);
-              dragSyncTimeoutRef.current = null;
-            }, 180);
-          }
-        });
+        mapMoveListenerRef.current = mapRef.current.addListener('mousemove', (event: google.maps.MapMouseEvent) => moveRouteDrag(event.latLng));
+        mapUpListenerRef.current = mapRef.current.addListener('mouseup', (event: google.maps.MapMouseEvent) => finishRouteDrag(event.latLng));
+        document.addEventListener('mouseup', handleDocumentMouseUp);
         setMapReady(true);
       } catch (mapError) {
         setError(mapError instanceof Error ? mapError.message : 'Erro ao carregar o mapa.');
@@ -122,16 +109,19 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
     return () => {
       cancelled = true;
       clickListenerRef.current?.remove();
-      directionsListenerRef.current?.remove();
-      if (dragSyncTimeoutRef.current !== null) window.clearTimeout(dragSyncTimeoutRef.current);
+      mapMoveListenerRef.current?.remove();
+      mapUpListenerRef.current?.remove();
+      document.removeEventListener('mouseup', handleDocumentMouseUp);
+      cancelRouteDrag();
       if (routeRequestTimeoutRef.current !== null) window.clearTimeout(routeRequestTimeoutRef.current);
       routeRequestIdRef.current += 1;
       markersRef.current.forEach((marker) => { marker.map = null; });
-      directionsRendererRef.current?.setMap(null);
       infoWindowRef.current?.close();
       trafficLayerRef.current?.setMap(null);
       polylineRef.current?.setMap(null);
     };
+    // Os handlers de arraste so usam refs; o mapa e criado uma unica vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -143,17 +133,25 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
       const pin = new google.maps.marker.PinElement({
         background: point.type === 'via' ? '#ffffff' : point.type === 'stop' ? '#18181b' : '#ffcf24',
         borderColor: '#18181b',
-        glyph: point.type === 'via' ? 'V' : `${index + 1}`,
+        glyphText: point.type === 'via' ? 'V' : `${index + 1}`,
         glyphColor: point.type === 'stop' ? '#ffffff' : '#18181b',
         scale: point.type === 'origin' || point.type === 'destination' ? 1.1 : 0.9,
       });
       const marker = new google.maps.marker.AdvancedMarkerElement({
         map,
         position: { lat: point.latitude, lng: point.longitude },
-        title: `${point.reference} - ${point.city}/${point.uf}`,
+        title: point.type === 'via' && canEdit ? 'Ponto VIA. Arraste para ajustar o desvio.' : `${point.reference} - ${point.city}/${point.uf}`,
         gmpClickable: true,
+        gmpDraggable: point.type === 'via' && canEdit,
+        zIndex: point.type === 'via' ? 10 : 5,
       });
       marker.append(pin);
+      if (point.type === 'via' && canEdit) {
+        marker.addListener('dragend', () => {
+          const position = marker.position;
+          if (position) moveViaPoint(point.id, new google.maps.LatLng(position).toJSON());
+        });
+      }
       marker.addEventListener('gmp-click', () => {
         setSelectedLocation({ latitude: point.latitude, longitude: point.longitude });
         infoWindowRef.current?.setContent(createLocationInfo(point));
@@ -162,7 +160,7 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
       return marker;
     });
 
-  }, [mapReady, points]);
+  }, [canEdit, mapReady, points]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
@@ -206,58 +204,31 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
     if (routeKey === routeRequestKeyRef.current) return;
     routeRequestKeyRef.current = routeKey;
 
-    if (origin && destination && canEdit && directionsServiceRef.current && directionsRendererRef.current) {
-      if (skipNextRouteRequestRef.current) {
-        skipNextRouteRequestRef.current = false;
-        skipNextFitRef.current = false;
-        routeRequestIdRef.current += 1;
-        if (routeRequestTimeoutRef.current !== null) window.clearTimeout(routeRequestTimeoutRef.current);
-        routeRequestTimeoutRef.current = null;
-        suppressDirectionsChangeRef.current = false;
-        return;
-      }
-      suppressDirectionsChangeRef.current = true;
-      directionsRendererRef.current.setOptions({ draggable: canEdit, preserveViewport: true, suppressMarkers: true });
+    cancelRouteDrag();
+    if (origin && destination && canEdit) {
       if (routeRequestTimeoutRef.current !== null) window.clearTimeout(routeRequestTimeoutRef.current);
       const requestId = ++routeRequestIdRef.current;
-      const request = {
-        destination: coordinate(destination),
-        origin: coordinate(origin),
-        travelMode: google.maps.TravelMode.DRIVING,
-        waypoints: points
-          .filter((point) => point.type === 'stop' || point.type === 'via')
-          .map((point) => ({ location: coordinate(point), stopover: point.type !== 'via' })),
-      };
+      const orderedPoints = [origin, ...points.filter((point) => point.type === 'stop' || point.type === 'via'), destination];
       routeRequestTimeoutRef.current = window.setTimeout(() => {
-        directionsServiceRef.current?.route(request, (result, status) => {
-          if (requestId !== routeRequestIdRef.current) return;
-          routeRequestTimeoutRef.current = null;
-          if (status === google.maps.DirectionsStatus.OK && result) {
-            directionsRendererRef.current?.setDirections(result);
-            window.setTimeout(() => { suppressDirectionsChangeRef.current = false; }, 0);
-            return;
-          }
-          suppressDirectionsChangeRef.current = false;
-          setError('O Google Maps nao conseguiu desenhar o percurso editavel.');
-        });
+        routeRequestTimeoutRef.current = null;
+        computeEditableRoute(orderedPoints)
+          .then((routePath) => {
+            if (requestId !== routeRequestIdRef.current) return;
+            setRouteError('');
+            drawRoutePolyline(routePath, true);
+          })
+          .catch((routeFailure: unknown) => {
+            if (requestId !== routeRequestIdRef.current) return;
+            console.error('Falha ao desenhar o percurso editavel', routeFailure);
+            setRouteError('O Google Maps nao conseguiu desenhar o percurso entre os pontos. Verifique os pontos da rota e tente novamente.');
+            drawRoutePolyline(orderedPoints.map(coordinate), true);
+          });
       }, 250);
     } else {
       routeRequestIdRef.current += 1;
       if (routeRequestTimeoutRef.current !== null) window.clearTimeout(routeRequestTimeoutRef.current);
       routeRequestTimeoutRef.current = null;
-      suppressDirectionsChangeRef.current = false;
-      directionsRendererRef.current?.set('directions', null);
-      polylineRef.current?.setMap(null);
-      polylineRef.current = null;
-      if (path.length > 1) {
-        polylineRef.current = new google.maps.Polyline({
-          map,
-          path: path.map((point) => ({ lat: point.latitude, lng: point.longitude })),
-          strokeColor: '#18181b',
-          strokeOpacity: 0.92,
-          strokeWeight: 5,
-        });
-      }
+      drawRoutePolyline(path.map((point) => ({ lat: point.latitude, lng: point.longitude })), false);
     }
 
     if (skipNextFitRef.current) {
@@ -274,7 +245,90 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
       });
     });
     if (!bounds.isEmpty()) map.fitBounds(bounds, 56);
+    // drawRoutePolyline so usa refs; nao precisa ser dependencia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, mapReady, path, points, pointKey]);
+
+  function drawRoutePolyline(routePath: google.maps.LatLngLiteral[], editable: boolean) {
+    const map = mapRef.current;
+    polylineRef.current?.setMap(null);
+    polylineRef.current = null;
+    previewPathRef.current = editable ? routePath : [];
+    if (!map || routePath.length < 2) return;
+    const polyline = new google.maps.Polyline({
+      map,
+      path: routePath,
+      strokeColor: editable ? '#2563eb' : '#18181b',
+      strokeOpacity: 0.92,
+      strokeWeight: editable ? 6 : 5,
+      clickable: editable,
+      zIndex: 1,
+    });
+    if (editable) {
+      polyline.addListener('mousedown', (event: google.maps.PolyMouseEvent) => startRouteDrag(event.latLng));
+      polyline.addListener('mousemove', (event: google.maps.PolyMouseEvent) => moveRouteDrag(event.latLng));
+      polyline.addListener('mouseup', (event: google.maps.PolyMouseEvent) => finishRouteDrag(event.latLng));
+      polyline.addListener('click', (event: google.maps.PolyMouseEvent) => {
+        if (addingViaRef.current && event.latLng) onMapClickRef.current(event.latLng.lat(), event.latLng.lng());
+      });
+    }
+    polylineRef.current = polyline;
+  }
+
+  function startRouteDrag(latLng: google.maps.LatLng | null | undefined) {
+    const map = mapRef.current;
+    if (!map || !latLng || addingViaRef.current || previewPathRef.current.length < 2) return;
+    const anchorIndex = nearestPathIndex(previewPathRef.current, latLng.toJSON());
+    dragStateRef.current = { anchorIndex, position: latLng.toJSON(), moved: false };
+    map.setOptions({ gestureHandling: 'none' });
+    const handle = document.createElement('div');
+    handle.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 1px 4px rgba(0,0,0,.35);transform:translateY(7px)';
+    dragMarkerRef.current = new google.maps.marker.AdvancedMarkerElement({ map, position: latLng, content: handle, zIndex: 1000 });
+  }
+
+  function moveRouteDrag(latLng: google.maps.LatLng | null | undefined) {
+    const drag = dragStateRef.current;
+    if (!drag || !latLng) return;
+    drag.position = latLng.toJSON();
+    drag.moved = true;
+    if (dragMarkerRef.current) dragMarkerRef.current.position = drag.position;
+  }
+
+  function finishRouteDrag(latLng: google.maps.LatLng | null | undefined) {
+    const drag = dragStateRef.current;
+    if (!drag) return;
+    if (latLng) drag.position = latLng.toJSON();
+    cancelRouteDrag();
+    if (!drag.moved) return;
+    const routePath = previewPathRef.current;
+    const existingVia = pointsRef.current
+      .filter((point) => point.type === 'via')
+      .map((point) => ({ latitude: point.latitude, longitude: point.longitude, order: nearestPathIndex(routePath, coordinate(point)) }));
+    const viaPoints = [...existingVia, { latitude: drag.position.lat, longitude: drag.position.lng, order: drag.anchorIndex + 0.5 }]
+      .sort((a, b) => a.order - b.order)
+      .map(({ latitude, longitude }) => ({ latitude, longitude }));
+    skipNextFitRef.current = true;
+    onRouteDragRef.current(viaPoints);
+  }
+
+  function cancelRouteDrag() {
+    if (dragMarkerRef.current) dragMarkerRef.current.map = null;
+    dragMarkerRef.current = null;
+    if (dragStateRef.current) mapRef.current?.setOptions({ gestureHandling: 'greedy' });
+    dragStateRef.current = null;
+  }
+
+  function handleDocumentMouseUp() {
+    if (dragStateRef.current) finishRouteDrag(null);
+  }
+
+  function moveViaPoint(pointId: string, latLng: google.maps.LatLngLiteral) {
+    const viaPoints = pointsRef.current
+      .filter((point) => point.type === 'via')
+      .map((point) => (point.id === pointId ? { latitude: latLng.lat, longitude: latLng.lng } : { latitude: point.latitude, longitude: point.longitude }));
+    skipNextFitRef.current = true;
+    onRouteDragRef.current(viaPoints);
+  }
 
   if (error) {
     return <div className="flex h-full min-h-[520px] items-center justify-center bg-zinc-100 p-6 text-center text-sm font-medium text-red-700">{error}</div>;
@@ -297,7 +351,12 @@ export function RoutePlannerMap({ addingVia, canEdit, onMapClick, onRouteDrag, p
       </div>
       {canEdit && points.length > 1 ? (
         <div className="pointer-events-none absolute left-4 top-4 rounded-lg bg-white/95 px-3 py-2 text-xs font-medium text-zinc-700 shadow-lg ring-1 ring-zinc-200">
-          Puxe o tracado da rota para criar desvios no percurso.
+          Puxe a linha azul para criar um desvio. Arraste os pinos V para ajustar.
+        </div>
+      ) : null}
+      {canEdit && routeError ? (
+        <div className="absolute inset-x-4 bottom-4 z-10 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 shadow-lg ring-1 ring-red-200">
+          {routeError}
         </div>
       ) : null}
     </div>
@@ -332,12 +391,36 @@ function coordinate(point: RouteTemplatePoint): google.maps.LatLngLiteral {
   return { lat: point.latitude, lng: point.longitude };
 }
 
-function extractDraggedViaPoints(directions: google.maps.DirectionsResult | null | undefined) {
-  const route = directions?.routes?.[0];
-  if (!route?.legs?.length) {
-    return [];
-  }
-  return route.legs
-    .flatMap((leg) => leg.via_waypoints ?? [])
-    .map((point) => ({ latitude: point.lat(), longitude: point.lng() }));
+type RouteDragState = { anchorIndex: number; position: google.maps.LatLngLiteral; moved: boolean };
+
+async function computeEditableRoute(orderedPoints: RouteTemplatePoint[]): Promise<google.maps.LatLngLiteral[]> {
+  const origin = orderedPoints[0];
+  const destination = orderedPoints[orderedPoints.length - 1];
+  const response = await google.maps.routes.Route.computeRoutes({
+    origin: coordinate(origin),
+    destination: coordinate(destination),
+    intermediates: orderedPoints.slice(1, -1).map((point) => ({ location: coordinate(point), via: point.type === 'via' })),
+    travelMode: 'DRIVING',
+    routingPreference: 'TRAFFIC_UNAWARE',
+    fields: ['path'],
+  });
+  const routePath = response.routes?.[0]?.path ?? [];
+  if (routePath.length < 2) throw new Error('Rota sem trajeto.');
+  return routePath.map((point) => ({ lat: point.lat, lng: point.lng }));
+}
+
+function nearestPathIndex(routePath: google.maps.LatLngLiteral[], target: google.maps.LatLngLiteral) {
+  let bestIndex = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  const cosLat = Math.cos((target.lat * Math.PI) / 180);
+  routePath.forEach((point, index) => {
+    const dLat = point.lat - target.lat;
+    const dLng = (point.lng - target.lng) * cosLat;
+    const distance = dLat * dLat + dLng * dLng;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = index;
+    }
+  });
+  return bestIndex;
 }
